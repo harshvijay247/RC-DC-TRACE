@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RC-DC Trace</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#000;--card:#111114;--line:#26262c;--tx:#fff;--mut:#9a9aa6;--blue:#09f;color-scheme:dark}
+@media(prefers-color-scheme:light){:root{--bg:#fff;--card:#f4f4f6;--line:#e2e2e8;--tx:#08080a;--mut:#5d5d68;--blue:#0077d1;color-scheme:light}}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--tx);font:15px/1.55 Manrope,system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:0 20px 80px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:20px 0}nav b{font-weight:800}
+header{text-align:center;padding:64px 0 40px;background:radial-gradient(60% 70% at 50% 45%,color-mix(in srgb,var(--blue) 30%,transparent),transparent 75%)}
+h1{font-size:clamp(42px,8vw,88px);line-height:1;letter-spacing:-.055em;font-weight:800}header p{color:var(--mut);max-width:50ch;margin:18px auto 30px}
+form{display:flex;gap:8px;max-width:620px;margin:auto;padding:8px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+input[type=search]{flex:1;min-width:0;background:none;border:0;color:var(--tx);font:500 17px Manrope,system-ui;padding:0 16px}
+button,label.btn{font:700 14px Manrope,system-ui;border:1px solid var(--line);border-radius:999px;padding:11px 20px;background:var(--card);color:var(--tx);cursor:pointer}
+button.go{background:var(--blue);border-color:var(--blue);color:#fff}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.zones{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;align-items:start;margin-top:28px}
+.zone{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px}h2{font-size:22px;letter-spacing:-.03em}
+.g{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:11px 0 0;margin-top:11px}.g span:last-child{color:var(--mut);text-align:right}
+.g.hit span:last-child{color:var(--blue);font-weight:800}
+#bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:36px 0 14px}#bar h2{margin-right:auto}
+.msg{border:1px solid var(--line);border-radius:20px;padding:18px 20px;margin-bottom:12px;background:var(--card)}
+.msg.r{margin-left:clamp(0px,6vw,60px);border-color:var(--blue)}.meta{color:var(--mut);font-size:13px}.who{font-weight:800;font-size:17px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-top:8px}details{color:var(--mut);margin-top:8px}
+@media print{nav,header p,form,.btn,button,.zones{display:none}header{padding:0;background:none}h1{font-size:28px}.msg{break-inside:avoid}}
+</style></head><body><main>
+<nav><b>RC-DC Trace</b><label class="btn">Add group export<input id="add" type="file" accept=".zip" multiple hidden></label></nav>
+<header><h1>Who sent it.<br>Who replied.</h1><p>Enter a meter or consumer number after adding your group export zips. Your files stay in this browser.</p>
+<form id="f"><input id="q" type="search" placeholder="Meter or consumer number" aria-label="Meter or consumer number" autocomplete="off"><button class="go" disabled>Loading chats</button></form></header>
+<div class="zones" id="zones"></div><section id="res" aria-live="polite"></section></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+function parseChat(md,group){
+  const out=[];let date='',m=null,body=[];
+  const flush=()=>{if(!m)return;let t=body.join('\n').trim(),q=null;
+    if(t.startsWith('>')){const x=t.match(/^> _([\s\S]*?)_[ \t]*(\n|$)/);if(x){const i=x[1].indexOf(': ');q={who:x[1].slice(0,i),text:x[1].slice(i+2)};t=t.slice(x[0].length).trim()}}
+    t=t.replace(/\n-{3}\s*$/,'').trim();
+    if(!(t.startsWith('__')&&!q))out.push({...m,text:t,q});m=null;body=[]};
+  for(const line of md.split(/\r?\n/)){
+    const d=line.match(/^## (\w+ \d{1,2}, \d{4})/);if(d){flush();date=d[1];continue}
+    const h=line.match(/^\[(\d{1,2}:\d{2} [AP]M)\] (?:\*\*(.+?):\*\*|(__.*))(.*)$/);
+    if(h){flush();m={group,date,time:h[1],who:h[2]||''};body=[h[3]||h[4].trim()];continue}
+    if(m&&line!=='---')body.push(line)}
+  flush();return out}
+const norm=s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
+const SERIAL=/(?:MS|MP|AS|AW|HP|AE|AEW)\d{5,9}/g;
+function search(msgs,query){const k=norm(query);if(k.length<6)return[];
+  return msgs.filter(m=>{const own=norm(m.text).includes(k);return own||(m.q&&norm(m.q.text).includes(k))}).map(m=>{
+    let role=m.q?'Reply':'Sent';
+    if(m.q&&!norm(m.text).includes(k)&&(m.text.toUpperCase().match(SERIAL)||[]).length)role='Reply to same list, names another meter';
+    return{...m,role}}).sort((a,b)=>new Date(a.date+' '+a.time)-new Date(b.date+' '+b.time))}
+function near(msgs,query){const k=norm(query),found=new Set();if(k.length<7)return[];
+  const close=(a,b)=>{if(a===b||Math.abs(a.length-b.length)>1)return false;let i=0;while(a[i]===b[i])i++;
+    return a.slice(i+1)===b.slice(i+1)||a.slice(i+1)===b.slice(i)||a.slice(i)===b.slice(i+1)};
+  for(const m of msgs)for(const s of m.text.toUpperCase().match(SERIAL)||[])if(close(s,k))found.add(s);
+  return[...found].slice(0,6)}
+
+
+const ZONES={"Chandrapur zone":["Chandrapur zone group","Chandrapur field activity"],"Gondia zone":["Gondia zone group","Gondia field activity","Bhandara field activity"],"Nagpur zone":["Nagpur zone group","Nagpur Rural field activity","Nagpur Urban field activity","Wardha field activity"]};
+let msgs=[],loaded={},hits=[];const $=s=>document.querySelector(s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+function zones(){$('#zones').replaceChildren(...Object.entries(ZONES).map(([z,gs])=>{const c=el('div','zone');c.append(el('h2','',z));
+  for(const g of gs){const n=hits.filter(h=>h.group===g).length,r=el('div','g'+(n?' hit':''));
+    r.append(el('span','',g),el('span','',!loaded[g]?'Not added':$('#q').value&&msgs.length?(n?n+' found':'None'):loaded[g].toLocaleString('en-IN')+' messages'));c.append(r)}return c}))}
+function add(g,md){const p=parseChat(md,g);msgs=msgs.filter(m=>m.group!==g).concat(p);loaded[g]=p.length}
+const zoneOf=g=>Object.keys(ZONES).find(z=>ZONES[z].includes(g))||'';
+const asText=()=>hits.map(h=>`${h.role}: ${h.who}\n${h.group}, ${h.date}, ${h.time}\n${h.text}`).join('\n\n');
+function run(){const q=$('#q').value.trim(),R=$('#res');hits=search(msgs,q);zones();R.replaceChildren();if(!q)return;
+  const bar=el('div');bar.id='bar';bar.append(el('h2','',hits.length?`${hits.length} messages for ${q}`:norm(q).length<6?'Enter at least 6 characters':`No exact match for ${q}`));R.append(bar);
+  if(!hits.length){const n=near(msgs,q);if(n.length){R.append(el('p','meta','Close numbers in the chats. Check the consumer number before using one.'));
+    for(const s of n){const b=el('button','',s);b.onclick=()=>{$('#q').value=s;run()};R.append(b,' ')}}return}
+  const btn=(t,fn)=>{const b=el('button','',t);b.onclick=()=>fn(b);bar.append(b)};
+  btn('Download Excel (CSV)',()=>{const c=v=>'"'+String(/^[=+\-@]/.test(v)?"'"+v:v).replace(/"/g,'""')+'"';
+    const rows=[['Zone','Group','Date','Time','Role','Person','Message','In reply to']].concat(hits.map(h=>[zoneOf(h.group),h.group,h.date,h.time,h.role,h.who,h.text,h.q?h.q.who:'']));
+    const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(c).join(',')).join('\r\n')],{type:'text/csv'}));a.download=norm(q)+'.csv';a.click()});
+  btn('Copy text',b=>navigator.clipboard.writeText(asText()).then(()=>b.textContent='Copied',()=>b.textContent='Copy failed'));
+  btn('Save as PDF',()=>print());
+  for(const h of hits){const c=el('article','msg'+(h.q?' r':''));c.append(el('div','who',h.who),el('div','meta',`${h.role}. ${h.group}, ${h.date}, ${h.time}`),el('pre','',h.text));
+    if(h.q){const d=el('details');d.append(el('summary','',`Replying to ${h.q.who}`),el('pre','',h.q.text));c.append(d)}R.append(c)}}
+$('#f').onsubmit=e=>{e.preventDefault();run()};
+$('#add').onchange=async e=>{for(const f of e.target.files){
+  try{const z=await JSZip.loadAsync(f),md=await z.file(/chat\.md$/)[0].async('string');
+    let g=Object.values(ZONES).flat().find(n=>{const w=n.split(' ')[0].toLowerCase(),name=f.name.toLowerCase();return (name.includes(w)||(w==='wardha'&&name.includes('warda')))&&(n.includes('zone group')===name.includes('zone'))&&(w!=='nagpur'||n.includes('zone group')||name.includes(n.split(' ')[1].toLowerCase()))});
+    if(!g){g=f.name.replace(/\.zip$/,'');ZONES['Other groups']=[...(ZONES['Other groups']||[]),g]}add(g,md);run()}
+  catch(x){alert('Could not read this file. Upload a WhatsApp export zip that contains chat.md.')}}e.target.value=''};
+zones();const go=$('.go');go.disabled=false;go.textContent='Search';
+</script></body></html>

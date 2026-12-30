@@ -1,0 +1,19 @@
+{
+  "name": "live",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "baileys": "7.2.3",
+    "pino": "9.7.0",
+    "qrcode": "1.5.4",
+    "qrcode-terminal": "0.12.0"
+  },
+  "type": "module"
+}
